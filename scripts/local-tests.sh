@@ -3,3 +3,4 @@
 set -euo pipefail
 ( set -e; npm ci )
 ( set -e; npm run lint )
+( set -e; npx vitest run tests/deploymentPlanWorkflow.test.ts )
