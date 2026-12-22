@@ -1,6 +1,6 @@
 {
-  "commit": "2d84dca6157cab3525f72a68f4a92137815845c5",
+  "commit": "833bb072c2ed77f884ba834133d2c2db96ac34ad",
   "result": "pass",
-  "command": "scripts/local-tests.sh",
-  "at": "2026-12-22T19:44:07Z"
+  "command": "bash -c cd /var/tmp/planners/export && scripts/local-tests.sh",
+  "at": "2026-12-22T22:08:21Z"
 }
