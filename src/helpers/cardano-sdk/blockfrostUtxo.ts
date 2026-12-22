@@ -1,6 +1,7 @@
 import type { Cardano as CardanoTypes } from "@cardano-sdk/core";
 import type { HexBlob } from "@cardano-sdk/util";
 
+import { chainApi, chainHttpError } from "./chainApi.js";
 import { Cardano, Serialization } from "./index.js";
 
 type PaymentAddress = CardanoTypes.TxOut["address"];
@@ -92,18 +93,18 @@ export const fetchBlockfrostUtxos = async (
   fetchFn: typeof fetch = fetch,
   options: FetchBlockfrostUtxosOptions = {},
 ): Promise<CardanoTypes.Utxo[]> => {
-  const host = `https://cardano-${network}.blockfrost.io/api/v0`;
+  const api = chainApi(network, apiKey);
   const allUtxos: CardanoTypes.Utxo[] = [];
   let page = 1;
 
   while (true) {
     const response = await fetchFn(
-      `${host}/addresses/${address}/utxos?page=${page}&count=100`,
-      { headers: { "Content-Type": "application/json", project_id: apiKey } },
+      `${api.url}/addresses/${address}/utxos?page=${page}&count=100`,
+      { headers: api.headers },
     );
     if (response.status === 404) break;
     if (!response.ok) {
-      throw new Error(`Blockfrost UTxO fetch: HTTP ${response.status}`);
+      throw chainHttpError("Blockfrost UTxO fetch", response);
     }
     const items = (await response.json()) as BlockfrostUtxoItem[];
     if (items.length === 0) break;

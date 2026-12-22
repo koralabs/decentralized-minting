@@ -15,6 +15,7 @@ Required environment variables:
 | Variable | Purpose |
 |----------|---------|
 | `BLOCKFROST_API_KEY` | Blockfrost project ID for the target network |
+| `DEMETER_BLOCKFROST_API_KEY` | Optional Demeter key for the same network; unsigned-tx chain reads then use Demeter (hosted Blockfrost ends 2027-01-31) |
 | `KORA_USER_AGENT` | User-Agent header for Handle API calls |
 | `HANDLECONTRACT_NATIVE_SCRIPT_CBOR` | Native script CBOR hex for the handlecontract address (for reference script and settings txs) |
 

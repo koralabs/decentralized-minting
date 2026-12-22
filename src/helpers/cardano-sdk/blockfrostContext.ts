@@ -1,30 +1,9 @@
 import type { Cardano as CardanoTypes } from "@cardano-sdk/core";
 
+import { chainApi, chainHttpError } from "./chainApi.js";
 import { Cardano } from "./index.js";
 
 type BlockfrostNetwork = "mainnet" | "preprod" | "preview";
-
-interface BlockfrostLatestBlockResponse {
-  hash: string;
-  epoch: number;
-  epoch_slot: number;
-  height: number;
-  slot: number;
-  time: number;
-}
-
-interface BlockfrostGenesisResponse {
-  active_slots_coefficient: number | string;
-  epoch_length: number | string;
-  max_kes_evolutions: number | string;
-  max_lovelace_supply: number | string;
-  network_magic: number | string;
-  security_param: number | string;
-  slot_length: number | string;
-  slots_per_kes_period: number | string;
-  system_start: number | string;
-  update_quorum: number | string;
-}
 
 interface BlockfrostEpochParametersResponse {
   a0: number | string;
@@ -74,22 +53,15 @@ const toNumber = (value: number | string, label: string): number => {
   throw new Error(`Invalid Blockfrost ${label}: expected a finite number`);
 };
 
-const getBlockfrostHost = (network: BlockfrostNetwork): string =>
-  `https://cardano-${network}.blockfrost.io/api/v0`;
-
 const fetchBlockfrostJson = async <T>(
   path: string,
   apiKey: string,
   network: BlockfrostNetwork,
   fetchFn: typeof fetch,
 ): Promise<T> => {
-  const url = `${getBlockfrostHost(network)}${path.startsWith("/") ? path : `/${path}`}`;
-  const response = await fetchFn(url, {
-    headers: { "Content-Type": "application/json", project_id: apiKey },
-  });
-  if (!response.ok) {
-    throw new Error(`Blockfrost ${path}: HTTP ${response.status}`);
-  }
+  const api = chainApi(network, apiKey);
+  const response = await fetchFn(`${api.url}${path}`, { headers: api.headers });
+  if (!response.ok) throw chainHttpError(`Blockfrost ${path}`, response);
   return response.json() as Promise<T>;
 };
 
@@ -150,32 +122,18 @@ const mapBlockfrostProtocolParameters = (response: BlockfrostEpochParametersResp
   minFeeRefScriptCostPerByte: String(response.min_fee_ref_script_cost_per_byte ?? 0),
 });
 
-const buildValidityInterval = (
-  tip: BlockfrostLatestBlockResponse,
-  genesis: BlockfrostGenesisResponse,
-): CardanoTypes.ValidityInterval => {
-  void slotLengthSanityCheck(genesis);
-  // Deployment txs are built offline and signed manually — no expiry needed.
-  return {};
-};
-
-const slotLengthSanityCheck = (genesis: BlockfrostGenesisResponse) =>
-  Math.max(toNumber(genesis.slot_length, "genesis.slot_length"), 1);
-
 export const getBlockfrostBuildContext = async (
   network: BlockfrostNetwork,
   apiKey: string,
   dependencies: BlockfrostBuildContextDependencies = {},
 ): Promise<BlockfrostBuildContext> => {
-  const fetchFn = dependencies.fetchFn ?? fetch;
-  const [latestBlock, genesis, epochParameters] = await Promise.all([
-    fetchBlockfrostJson<BlockfrostLatestBlockResponse>("/blocks/latest", apiKey, network, fetchFn),
-    fetchBlockfrostJson<BlockfrostGenesisResponse>("/genesis", apiKey, network, fetchFn),
-    fetchBlockfrostJson<BlockfrostEpochParametersResponse>("/epochs/latest/parameters", apiKey, network, fetchFn),
-  ]);
+  const epochParameters = await fetchBlockfrostJson<BlockfrostEpochParametersResponse>(
+    "/epochs/latest/parameters", apiKey, network, dependencies.fetchFn ?? fetch,
+  );
 
   return {
     protocolParameters: mapBlockfrostProtocolParameters(epochParameters),
-    validityInterval: buildValidityInterval(latestBlock, genesis),
+    // Deployment txs are built offline and signed manually: no expiry, so no tip or genesis read.
+    validityInterval: {},
   };
 };

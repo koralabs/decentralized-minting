@@ -118,6 +118,7 @@ jobs:
       - name: Generate deployment plan (initial)
         env:
           KOIOS_API_BEARER_TOKEN: ${{ secrets.KOIOS_API_BEARER_TOKEN }}
+          DEMETER_BLOCKFROST_API_KEY: ${{ secrets[format('{0}_DEMETER_BLOCKFROST_API_KEY', matrix.network)] }}
           HANDLECONTRACT_NATIVE_SCRIPT_CBOR: ${{ vars[format('HANDLECONTRACT_NATIVE_SCRIPT_CBOR_{0}', matrix.network == 'preview' && 'PREVIEW' || matrix.network == 'preprod' && 'PREPROD' || 'MAINNET')] }}
         run: |
           set -eu
@@ -237,6 +238,7 @@ jobs:
       - name: Re-generate deployment plan (with subhandles)
         env:
           KOIOS_API_BEARER_TOKEN: ${{ secrets.KOIOS_API_BEARER_TOKEN }}
+          DEMETER_BLOCKFROST_API_KEY: ${{ secrets[format('{0}_DEMETER_BLOCKFROST_API_KEY', matrix.network)] }}
           HANDLECONTRACT_NATIVE_SCRIPT_CBOR: ${{ vars[format('HANDLECONTRACT_NATIVE_SCRIPT_CBOR_{0}', matrix.network == 'preview' && 'PREVIEW' || matrix.network == 'preprod' && 'PREPROD' || 'MAINNET')] }}
         run: |
           set -eu

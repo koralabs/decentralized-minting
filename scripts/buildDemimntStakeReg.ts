@@ -11,6 +11,7 @@ import { writeFileSync } from "node:fs";
 import { loadDesiredDeploymentState } from "../src/deploymentState.js";
 import { Cardano } from "../src/helpers/cardano-sdk/index.js";
 import { fetchBlockfrostUtxos } from "../src/helpers/cardano-sdk/blockfrostUtxo.js";
+import { chainApi, chainHttpError } from "../src/helpers/cardano-sdk/chainApi.js";
 import { registerStakingAddress } from "../src/txs/staking.js";
 
 const arg = (name: string) => {
@@ -23,15 +24,18 @@ const main = async () => {
   const desired = await loadDesiredDeploymentState(arg("desired"));
   const network = desired.network;
   const governor = desired.settings.values["demi@handle_settings"].mint_governor;
-  const key = process.env.BLOCKFROST_API_KEY;
+  const key = process.env.DEMETER_BLOCKFROST_API_KEY || process.env.BLOCKFROST_API_KEY;
   const funding = process.env.FUNDING_ADDRESS;
-  if (!key || !funding) throw new Error("BLOCKFROST_API_KEY and FUNDING_ADDRESS are required");
+  if (!key || !funding) throw new Error("BLOCKFROST_API_KEY or DEMETER_BLOCKFROST_API_KEY, and FUNDING_ADDRESS, are required");
 
   const reward = Cardano.RewardAddress.fromCredentials(
     network === "mainnet" ? Cardano.NetworkId.Mainnet : Cardano.NetworkId.Testnet,
     { type: Cardano.CredentialType.ScriptHash, hash: governor as never },
   ).toAddress().toBech32();
-  const account = await fetch(`https://cardano-${network}.blockfrost.io/api/v0/accounts/${reward}`, { headers: { project_id: key } });
+  const api = chainApi(network, key);
+  const account = await fetch(`${api.url}/accounts/${reward}`, { headers: api.headers });
+  // Only "unknown account" means unregistered; any other failure must not build a registration.
+  if (!account.ok && account.status !== 404) throw chainHttpError(`account ${reward}`, account);
   if (account.ok && ((await account.json()) as { active?: boolean }).active) {
     console.log(`${network} demimnt ${governor} reward account ${reward} is already registered; nothing to build`);
     return;
