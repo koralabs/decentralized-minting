@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { projectPendingTransaction } from "../src/helpers/cardano-sdk/blockfrostUtxo.js";
+import { chainApi } from "../src/helpers/cardano-sdk/chainApi.js";
 
 import {
   assertPzScriptAddressIsCurrentProxy,
@@ -115,8 +116,10 @@ const main = async () => {
   const changedContracts = plan.summaryJson.contracts.filter(
     (contract) => contract.drift_type === "script_hash_only" || contract.drift_type === "script_hash_and_settings"
   );
-  if (!blockfrostApiKey) {
-    console.log("Skipping unsigned tx generation: no Blockfrost API key available");
+  // Transaction building reads the chain with the Demeter key when one is set. SubHandle discovery keeps the hosted key.
+  const chainKey = process.env.DEMETER_BLOCKFROST_API_KEY?.trim() || blockfrostApiKey;
+  if (!chainKey) {
+    console.log("Skipping unsigned tx generation: no Blockfrost or Demeter API key available");
     return;
   }
 
@@ -141,7 +144,7 @@ const main = async () => {
     network: desired.network,
     currentSubhandle,
     userAgent,
-    blockfrostApiKey,
+    blockfrostApiKey: chainKey,
   });
   deployerAddress = deployer.address.toString();
   console.log(`Resolved deployer from $${currentSubhandle}: ${deployerAddress} (${deployer.utxos.length} UTxOs)`);
@@ -174,7 +177,7 @@ const main = async () => {
         handleName,
         deployer,
         nativeScriptCborHex: nativeScriptCborHex || undefined,
-        blockfrostApiKey: blockfrostApiKey || undefined,
+        blockfrostApiKey: chainKey || undefined,
         userAgent,
         excludeUtxoRefs: consumedUtxoRefs,
       });
@@ -226,7 +229,7 @@ const main = async () => {
         settingsHandleName,
         deployer,
         nativeScriptCborHex: nativeScriptCborHex || undefined,
-        blockfrostApiKey: blockfrostApiKey || undefined,
+        blockfrostApiKey: chainKey || undefined,
         userAgent,
         excludeUtxoRefs: consumedUtxoRefs,
         orderScriptHashOverride,
@@ -253,7 +256,7 @@ const main = async () => {
     (c) => c.contract_slug === "demimntmpt"
   );
   const mptNeedsMigration = await (async () => {
-    if (!mptContract || !blockfrostApiKey) return false;
+    if (!mptContract || !chainKey) return false;
     // If there's a script hash change, migration is always needed
     if (mptContract.drift_type === "script_hash_only" || mptContract.drift_type === "script_hash_and_settings") return true;
     // Check if handle_root@handle_settings is at the expected validator address
@@ -307,7 +310,7 @@ const main = async () => {
         const prepTx = await buildPreparationTx({
           desired,
           nativeScriptCborHex: nativeScriptCborHex || undefined,
-          blockfrostApiKey,
+          blockfrostApiKey: chainKey,
           userAgent,
           excludeUtxoRefs: consumedUtxoRefs,
         });
@@ -355,10 +358,8 @@ const main = async () => {
         if (!oldPaymentCred) throw new Error(`handle_root address ${oldAddrBech32} is not a script enterprise address`);
         const oldScriptHash = oldPaymentCred.hash as unknown as string;
         console.log(`Fetching old validator script by hash ${oldScriptHash}...`);
-        const bfHost = `https://cardano-${desired.network}.blockfrost.io/api/v0`;
-        const scriptRes = await crossFetch2(`${bfHost}/scripts/${oldScriptHash}/cbor`, {
-          headers: { "Content-Type": "application/json", project_id: blockfrostApiKey },
-        });
+        const api = chainApi(desired.network, chainKey);
+        const scriptRes = await crossFetch2(`${api.url}/scripts/${oldScriptHash}/cbor`, { headers: api.headers });
         if (!scriptRes.ok) throw new Error(`failed to fetch script ${oldScriptHash}: HTTP ${scriptRes.status}`);
         const scriptJson = await scriptRes.json() as { cbor?: string };
         if (!scriptJson.cbor) throw new Error(`no cbor in script response for ${oldScriptHash}`);
@@ -369,7 +370,7 @@ const main = async () => {
             desired,
             newMptRootHash,
             oldValidatorCborHex,
-            blockfrostApiKey,
+            blockfrostApiKey: chainKey,
             userAgent,
           });
 

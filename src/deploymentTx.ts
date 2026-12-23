@@ -24,6 +24,7 @@ import { handlesApiBaseUrlForNetwork } from "./deploymentPlan.js";
 import type { DesiredContractTarget, DesiredDeploymentState } from "./deploymentState.js";
 import { type BlockfrostBuildContext, getBlockfrostBuildContext } from "./helpers/cardano-sdk/blockfrostContext.js";
 import { fetchBlockfrostUtxos } from "./helpers/cardano-sdk/blockfrostUtxo.js";
+import { chainApi } from "./helpers/cardano-sdk/chainApi.js";
 import {
   asPaymentAddress,
   buildPlaceholderSignatures,
@@ -152,11 +153,8 @@ export const resolveHandleUtxo = async ({
   const txIndex = Number.parseInt(txIndexStr, 10);
 
   // Fetch the actual UTxO data from Blockfrost to get the full value
-  const host = `https://cardano-${network}.blockfrost.io/api/v0`;
-  const utxoResponse = await fetchFn(
-    `${host}/txs/${txHash}/utxos`,
-    { headers: { "Content-Type": "application/json", project_id: blockfrostApiKey } },
-  );
+  const api = chainApi(network, blockfrostApiKey);
+  const utxoResponse = await fetchFn(`${api.url}/txs/${txHash}/utxos`, { headers: api.headers });
   if (!utxoResponse.ok) {
     throw new Error(`failed to fetch UTxO ${utxoRef} from Blockfrost: HTTP ${utxoResponse.status}`);
   }
@@ -829,11 +827,8 @@ export const buildMptRootMigrationTx = async ({
 
   const [txHashStr, txIdxStr] = handleData.utxo.split("#");
   const txIdx = parseInt(txIdxStr, 10);
-  const host = `https://cardano-${desired.network}.blockfrost.io/api/v0`;
-  const utxoRes = await crossFetch(
-    `${host}/txs/${txHashStr}/utxos`,
-    { headers: { "Content-Type": "application/json", project_id: blockfrostApiKey } }
-  );
+  const api = chainApi(desired.network, blockfrostApiKey);
+  const utxoRes = await crossFetch(`${api.url}/txs/${txHashStr}/utxos`, { headers: api.headers });
   if (!utxoRes.ok) throw new Error(`failed to fetch UTxO ${handleData.utxo}: HTTP ${utxoRes.status}`);
   const txUtxos = await utxoRes.json() as {
     outputs: Array<{ output_index: number; amount: { unit: string; quantity: string }[]; inline_datum?: string }>;

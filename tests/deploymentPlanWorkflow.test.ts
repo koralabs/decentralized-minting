@@ -51,3 +51,22 @@ describe("deployment plan workflow spending steps", () => {
     ]);
   });
 });
+
+// Invariant: the Preprod funding step gets the keys the engine script needs and never polls hosted Blockfrost.
+// Failure mode: hosted Preprod ends 2026-12-30 and the step waits out its whole poll, or the engine stops for a key.
+describe("deploy funding step", () => {
+  const step = workflow.jobs.plan.steps.find((s: { name?: string }) => s.name?.startsWith("Ensure deploy funding"));
+
+  it("passes the provider keys to the engine script", () => {
+    expect(Object.keys(step.env)).toEqual(expect.arrayContaining(["KOIOS_API_BEARER_TOKEN", "DEMETER_BLOCKFROST_API_KEY"]));
+  });
+
+  it("polls Demeter on Preprod and hosted only on Mainnet", () => {
+    const poll = step.run.slice(step.run.indexOf('if [ "$NETWORK" = mainnet ]'));
+    const [mainnetBranch, otherBranch] = poll.split("else");
+    expect(mainnetBranch).toContain("cardano-mainnet.blockfrost.io");
+    expect(otherBranch).toContain("blockfrost-m1.dmtr.host");
+    expect(step.run).not.toContain("cardano-${{ matrix.network }}.blockfrost.io");
+    expect(step.run.indexOf("DEMETER_BLOCKFROST_API_KEY secret is not configured")).toBeLessThan(step.run.indexOf("ensureDeployFunding.ts"));
+  });
+});

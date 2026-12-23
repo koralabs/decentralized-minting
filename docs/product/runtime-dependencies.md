@@ -22,6 +22,7 @@
 | `NODE_ENV` | Select local env file | `src/constants/index.ts` |
 | `NETWORK` | CLI/runtime network (`preview`, `preprod`, `mainnet`) | `src/constants/index.ts`, `scripts/run/*` |
 | `BLOCKFROST_API_KEY` | Blockfrost auth + network inference | `src/constants/index.ts`, `src/helpers/blockfrost/*`, `scripts/run/on-chain.ts` |
+| `DEMETER_BLOCKFROST_API_KEY` | Optional. Deployment planner and stake-registration chain reads use Demeter instead of hosted Blockfrost | `src/helpers/cardano-sdk/chainApi.ts` |
 | `KORA_USER_AGENT` | Required user-agent for `*.handle.me` API calls | `src/constants/index.ts`, `src/helpers/api.ts` |
 | `HANDLE_ME_API_KEY` | `api.handle.me` authentication | `src/constants/index.ts`, `src/helpers/api.ts` |
 | `HANDLE_API_ENDPOINT` | Optional override for handle API host | `src/constants/index.ts` |
