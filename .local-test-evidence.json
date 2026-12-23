@@ -1,6 +1,6 @@
 {
-  "commit": "a6a02e32257a18990c3ee33e4544d6a34a8e32c0",
+  "commit": "9804da2bade8007fe6f7d63d9aa0e2d81dd2bd30",
   "result": "pass",
-  "command": "bash scripts/local-tests.sh",
-  "at": "2026-12-23T00:27:00Z"
+  "command": "scripts/local-tests.sh",
+  "at": "2026-12-23T02:01:40Z"
 }

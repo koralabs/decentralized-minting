@@ -4,7 +4,7 @@
  * OrderRedeemer::Cancel path, proving the order-cancel+refund flow end-to-end on-chain.
  * This is the tx-building engine behind live-cip30 scope 18 (handle.me/static): the Playwright
  * scope spawns this script, then asserts the on-chain effect (order UTxO consumed + owner
- * refunded) itself via Blockfrost.
+ * refunded) itself. Chain reads and submission use Demeter.
  *
  * Never-mint-safe: the order is funded UNDER the handle price (the governor's isValidOrderTxInput
  * rejects underfunded orders) AND placed for a TAKEN handle (can't be re-minted), so the governor
@@ -14,7 +14,7 @@
  * which is what the deployed demiord decodes (unBData) on the Cancel path. A Signature/MultisigScript
  * Constr owner would make the order permanently uncancelable — see reference_demi_order_owner_abi.
  *
- *   BLOCKFROST_API_KEY=preview... NETWORK=preview \
+ *   DEMETER_BLOCKFROST_API_KEY=<that network's key> NETWORK=preview \
  *   E2E_LIVE_WALLET_MNEMONIC="..." E2E_LIVE_WALLET_ADDRESS=addr_test1... \
  *   npx tsx scripts/cancelOrderE2E.ts [takenHandle]
  *
@@ -28,6 +28,7 @@ import { fetchAllDeployedScripts } from "../lib/txs/deploy.js";
 import { finalizeTxPlan } from "../lib/txs/txPlan.js";
 import { getBlockfrostBuildContext } from "../lib/helpers/cardano-sdk/blockfrostContext.js";
 import { fetchBlockfrostUtxos } from "../lib/helpers/cardano-sdk/blockfrostUtxo.js";
+import { chainApi, chainHttpError } from "../lib/helpers/cardano-sdk/chainApi.js";
 import { Cardano, Serialization } from "../lib/helpers/cardano-sdk/index.js";
 import { plutusDataToCbor, buildOrderCancelRedeemer } from "../lib/contracts/index.js";
 import { HexBlob } from "@cardano-sdk/util";
@@ -35,7 +36,8 @@ import { HexBlob } from "@cardano-sdk/util";
 const require = createRequire(import.meta.url);
 
 const NETWORK = (process.env.NETWORK || "preview") as any;
-const BF = process.env.BLOCKFROST_API_KEY as string;
+// The shared builders take a hosted project id; with DEMETER_BLOCKFROST_API_KEY set they never use it.
+const BF = "";
 const MNEMONIC = process.env.E2E_LIVE_WALLET_MNEMONIC as string;
 const ADDRESS = process.env.E2E_LIVE_WALLET_ADDRESS as string;
 const TAKEN_HANDLE = process.argv[2] || "adahandle";
@@ -47,13 +49,18 @@ const EX_UNITS = { memory: 5_000_000, steps: 3_000_000_000 }; // demiord Cancel 
 
 const apiBase = (net: string) =>
   net === "mainnet" ? "https://api.handle.me" : `https://${net}.api.handle.me`;
-const bf = (p: string) =>
-  fetch(`https://cardano-${NETWORK}.blockfrost.io/api/v0/${p}`, { headers: { project_id: BF } });
+const bf = async (p: string) => {
+  const api = chainApi(NETWORK, BF);
+  const res = await fetch(`${api.url}/${p}`, { headers: api.headers });
+  if (res.status === 429) throw chainHttpError(`Demeter ${p}`, res); // a stated wait is not retried
+  return res;
+};
 const bfj = (p: string) => bf(p).then((r) => r.json());
 const submitTx = async (cbor: string): Promise<string> => {
-  const res = await fetch(`https://cardano-${NETWORK}.blockfrost.io/api/v0/tx/submit`, {
+  const api = chainApi(NETWORK, BF);
+  const res = await fetch(`${api.url}/tx/submit`, {
     method: "POST",
-    headers: { project_id: BF, "Content-Type": "application/cbor" },
+    headers: { ...api.headers, "Content-Type": "application/cbor" },
     body: Buffer.from(cbor, "hex") as any,
   });
   const body = await res.text();
@@ -85,8 +92,8 @@ const initCrypto = async () => {
 };
 
 const main = async () => {
-  if (!BF || !MNEMONIC || !ADDRESS)
-    throw new Error("BLOCKFROST_API_KEY + E2E_LIVE_WALLET_MNEMONIC + E2E_LIVE_WALLET_ADDRESS required");
+  if (!process.env.DEMETER_BLOCKFROST_API_KEY?.trim() || !MNEMONIC || !ADDRESS)
+    throw new Error("DEMETER_BLOCKFROST_API_KEY + E2E_LIVE_WALLET_MNEMONIC + E2E_LIVE_WALLET_ADDRESS required");
   const { paymentKey, paymentPubKey } = await initCrypto();
   const keyHash = paymentPubKey.hash().hex() as string;
 
