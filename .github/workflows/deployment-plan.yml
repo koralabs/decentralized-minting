@@ -165,6 +165,9 @@ jobs:
         if: matrix.network != 'preview'
         env:
           NETWORK: ${{ matrix.network }}
+          # The engine script reads Preprod through Koios and Demeter.
+          KOIOS_API_BEARER_TOKEN: ${{ secrets.KOIOS_API_BEARER_TOKEN }}
+          DEMETER_BLOCKFROST_API_KEY: ${{ secrets[format('{0}_DEMETER_BLOCKFROST_API_KEY', matrix.network)] }}
         run: |
           set -eu
           summary="artifacts/${{ matrix.network }}/summary.json"
@@ -172,13 +175,21 @@ jobs:
           N=$(python3 -c "import json; s=json.load(open('$summary')); print(sum(1 for c in s.get('contracts',[]) if c.get('drift_type') in ('script_hash_only','script_hash_and_settings')))")
           echo "contracts needing a ref-script deploy: $N"
           if [ "$N" -le 0 ]; then echo "no contract deploys; no funding needed"; exit 0; fi
+          # Before anything is submitted: the confirmation poll below needs its key.
+          if [ "$NETWORK" != mainnet ] && [ -z "$DEMETER_BLOCKFROST_API_KEY" ]; then
+            echo "::error::${NETWORK^^}_DEMETER_BLOCKFROST_API_KEY secret is not configured"; exit 1
+          fi
           result=$(cd minting.handle.me && node --import tsx src/scripts/ensureDeployFunding.ts --count "$N")
           echo "$result"
           txid=$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('txId',''))" 2>/dev/null || true)
           if [ -n "$txid" ]; then
             echo "waiting for deploy-funding tx $txid to confirm..."
             for i in $(seq 1 40); do
-              code=$(curl -s -o /dev/null -w "%{http_code}" "https://cardano-${{ matrix.network }}.blockfrost.io/api/v0/txs/$txid" -H "project_id: $BLOCKFROST_API_KEY")
+              if [ "$NETWORK" = mainnet ]; then
+                code=$(curl -s -o /dev/null -w "%{http_code}" "https://cardano-mainnet.blockfrost.io/api/v0/txs/$txid" -H "project_id: $BLOCKFROST_API_KEY")
+              else
+                code=$(curl -s -o /dev/null -w "%{http_code}" "https://cardano-$NETWORK.blockfrost-m1.dmtr.host/txs/$txid" -H "dmtr-api-key: $DEMETER_BLOCKFROST_API_KEY")
+              fi
               if [ "$code" = "200" ]; then echo "deploy-funding confirmed"; break; fi
               if [ "$i" = "40" ]; then echo "WARNING: funding tx $txid not confirmed after timeout; proceeding"; fi
               sleep 15
