@@ -5,6 +5,7 @@ import {
   BLOCKFROST_API_KEY,
   LEGACY_POLICY_ID,
   MINTING_DATA_HANDLE_NAME,
+  NETWORK,
   SETTINGS_HANDLE_NAME,
 } from "../constants/index.js";
 import { plutusDataFromCbor } from "../contracts/data/plutusData.js";
@@ -18,6 +19,7 @@ import {
   Settings,
   SettingsV1,
 } from "../contracts/index.js";
+import { chainApi, chainHttpError } from "../helpers/cardano-sdk/chainApi.js";
 import { type NetworkName } from "../helpers/cardano-sdk/networkName.js";
 import { fetchApi, getNetwork, mayFail } from "../helpers/index.js";
 
@@ -37,33 +39,34 @@ export interface UtxoDescriptor {
   inlineDatumCbor?: string;
 }
 
-const blockfrostHeaders = () => ({
-  project_id: BLOCKFROST_API_KEY,
-  "Content-Type": "application/json",
-});
-
 const fetchCurrentAssetUtxo = async (assetId: string) => {
-  const network = getNetwork(BLOCKFROST_API_KEY);
-  const host = `https://cardano-${network}.blockfrost.io/api/v0`;
+  // A Demeter key carries no network prefix, so NETWORK names it; otherwise the hosted key does, as before.
+  const named = NETWORK.toLowerCase();
+  const network =
+    process.env.DEMETER_BLOCKFROST_API_KEY?.trim() && ["mainnet", "preprod", "preview"].includes(named)
+      ? named
+      : getNetwork(BLOCKFROST_API_KEY);
+  const api = chainApi(network, BLOCKFROST_API_KEY);
+  const read = async <T>(path: string): Promise<T> => {
+    const res = await fetch(`${api.url}${path}`, { headers: api.headers });
+    if (!res.ok) throw chainHttpError(`Blockfrost ${path}`, res);
+    return res.json() as Promise<T>;
+  };
 
-  const txs = (await fetch(
-    `${host}/assets/${assetId}/transactions?order=desc&count=1`,
-    { headers: blockfrostHeaders() },
-  ).then((res) => res.json())) as { tx_hash: string }[];
+  const txs = await read<{ tx_hash: string }[]>(
+    `/assets/${assetId}/transactions?order=desc&count=1`,
+  );
   const latestTx = txs[0];
   if (!latestTx?.tx_hash) throw new Error("Minting Data UTxO Not Found");
 
-  const txUtxos = (await fetch(
-    `${host}/txs/${latestTx.tx_hash}/utxos`,
-    { headers: blockfrostHeaders() },
-  ).then((res) => res.json())) as {
+  const txUtxos = await read<{
     outputs: {
       output_index: number;
       address: string;
       amount: { unit: string; quantity: string }[];
       inline_datum?: string | null;
     }[];
-  };
+  }>(`/txs/${latestTx.tx_hash}/utxos`);
   const output = txUtxos.outputs.find((candidate) =>
     candidate.amount.some(
       (amount) => amount.unit === assetId && amount.quantity !== "0",
